@@ -5,7 +5,6 @@ import sys
 from dotenv import load_dotenv
 from importlib import import_module
 from pathlib import Path
-from database.db import conn
 
 from sqlite3 import OperationalError
 from langchain.chat_models import init_chat_model
@@ -89,13 +88,18 @@ PROVIDER_CLASSES = {
 #Optional params for model building
 MODEL_PARAM_NAMES = ("temperature", "max_tokens", "timeout", "max_retries", "base_url")
 
-#hash saved provider details
+#hash saved provider details for unique config lock in main agent core
 def provider_config_signature():
+    cursor = conn.cursor()
     try:
-        return hashlib.sha256(PROVIDER_CONFIG_PATH.read_bytes()).hexdigest()
-    except OSError:
+        cursor.execute("SELECT * FROM Providers ORDER BY 1")
+        columns = [column[0] for column in cursor.description]
+        rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+        payload = json.dumps(rows, sort_keys=True, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    except (OSError, OperationalError):
         return None
-#read provider details from provider.json
+#read provider details from sqlite
 def read_provider_configs():
     cursor = conn.cursor()
     try:
@@ -111,9 +115,9 @@ def read_provider_configs():
 #locate a single provider config
 def find_provider_config(configs, provider_name=None):
     if provider_name is None:
-        return next((item for item in configs if item.get("active") is True), None)
+        return next((item for item in configs if item.get("active") == 1), None)
     return next(
-        (item for item in configs if str(item.get("provider") or "").strip() == provider_name),
+        (item for item in configs if str(item.get("name") or "").strip() == provider_name),
         None,
     )
 #read subagent details from subagents.json
@@ -189,6 +193,9 @@ def build_provider_model():
 
 DB_PATH = Path(__file__).resolve().parent.parent / "database" / "database.db"
 CHROMA_PERSIST_DIR = Path(__file__).resolve().parent.parent / "charles_chroma_db"
+
+# Import after DB_PATH to avoid circular import
+from database.db import conn
 
 # Retrieval
 
