@@ -13,6 +13,14 @@ cursor.execute(
     "timestamp TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
     "complete INTEGER DEFAULT 0)"
 )
+cursor.execute(
+    "CREATE TABLE IF NOT EXISTS Providers ("
+    "id INTEGER PRIMARY KEY,"
+    "name TEXT NOT NULL,"
+    "api_key TEXT NOT NULL, "
+    "type TEXT NOT NULL, "
+    "active INTEGER DEFAULT 0)"
+)
 try:
     conn.commit()
     #print("Table created successfully")
