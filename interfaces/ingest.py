@@ -1,5 +1,4 @@
 
-import json
 import os
 import queue
 import re
@@ -16,12 +15,12 @@ from config.settings import (
     DEFAULT_INGEST_PORT,
     INGEST_HOST,
     PROJECT_ROOT,
-    PROVIDER_CONFIG_PATH,
     build_provider_model,
     find_provider_config,
     find_subagent_config,
     read_provider_configs,
     read_subagent_configs,
+    write_provider_configs,
     write_subagent_configs,
 )
 
@@ -61,9 +60,11 @@ class ProviderConfig(BaseModel):
     provider: str
     model: str
     api_key: str = ""
+    type: str = "chat"
 
 class ProviderSelection(BaseModel):
     provider: str
+    type: str = "chat"
 
 class SubagentConfig(BaseModel):
     subagent:str
@@ -81,11 +82,6 @@ def remember(job_id: str, job: dict) -> None:
     JOBS[job_id] = job
     while len(JOBS) > max_jobs:
         JOBS.pop(next(iter(JOBS)))
-
-def write_provider_configs(configs: list[dict]) -> None:
-    PROVIDER_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PROVIDER_CONFIG_PATH.write_text(json.dumps(configs), encoding="utf-8")
-    os.chmod(PROVIDER_CONFIG_PATH, 0o600)
 
 def sanitize_error(text: str) -> str:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -162,9 +158,10 @@ async def set_provider(config: ProviderConfig) -> dict:
     provider = config.provider.strip()
     model = config.model.strip()
     api_key = config.api_key.strip()
+    model_type = config.type.strip() or "chat"
     if not provider or not model:
         raise HTTPException(status_code=400, detail="provider and model are required")
-    configs = read_provider_configs()
+    configs = read_provider_configs(model_type)
     entry = find_provider_config(configs, provider)
     if entry is None:
         entry = {"provider": provider, "model": model, "api_key": api_key, "active": False}
@@ -173,40 +170,43 @@ async def set_provider(config: ProviderConfig) -> dict:
         entry["model"] = model
         if api_key:
             entry["api_key"] = api_key
-    write_provider_configs(configs)
-    return {"ok": True, "provider": provider, "model": model}
+    write_provider_configs(configs, model_type)
+    return {"ok": True, "provider": provider, "model": model, "type": model_type}
 
 @app.get("/providers")
-async def list_providers() -> dict:
+async def list_providers(type: str = Query("chat")) -> dict:
+    model_type = type.strip() or "chat"
     return {
         "providers": [
             {
                 "provider": str(config.get("provider") or "").strip(),
                 "model": str(config.get("model") or "").strip(),
-                "active": config.get("active") is True,
+                "active": bool(config.get("active")),
             }
-            for config in read_provider_configs()
+            for config in read_provider_configs(model_type)
         ]
     }
 
 @app.post("/provider/use")
 async def use_provider(selection: ProviderSelection) -> dict:
     provider = selection.provider.strip()
-    configs = read_provider_configs()
+    model_type = selection.type.strip() or "chat"
+    configs = read_provider_configs(model_type)
     if find_provider_config(configs, provider) is None:
         raise HTTPException(status_code=404, detail="provider is not configured")
     for config in configs:
         config["active"] = str(config.get("provider") or "").strip() == provider
-    write_provider_configs(configs)
-    return {"ok": True, "provider": provider}
+    write_provider_configs(configs, model_type)
+    return {"ok": True, "provider": provider, "type": model_type}
 
 @app.delete("/provider/{provider}")
-async def delete_provider(provider: str) -> dict:
-    configs = read_provider_configs()
+async def delete_provider(provider: str, type: str = Query("chat")) -> dict:
+    model_type = type.strip() or "chat"
+    configs = read_provider_configs(model_type)
     entry = find_provider_config(configs, provider)
     if entry is None:
         raise HTTPException(status_code=404, detail="provider is not configured")
-    write_provider_configs([config for config in configs if config is not entry])
+    write_provider_configs([config for config in configs if config is not entry], model_type)
     return {"ok": True}
 
 @app.post("/provider/verify")

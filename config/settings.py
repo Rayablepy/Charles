@@ -100,24 +100,102 @@ def provider_config_signature():
     except (OSError, OperationalError):
         return None
 #read provider details from sqlite
-def read_provider_configs():
+def read_provider_configs(model_type="chat"):
     cursor = conn.cursor()
     try:
-        cursor.execute("""
-            SELECT * FROM Providers
-        """)
-        configs=cursor.fetchall()
+        if model_type is None:
+            cursor.execute(
+                "SELECT name AS provider, model, api_key, active, type "
+                "FROM Providers ORDER BY id"
+            )
+        else:
+            cursor.execute(
+                "SELECT name AS provider, model, api_key, active "
+                "FROM Providers WHERE type = ? ORDER BY id",
+                (model_type,),
+            )
+        columns = [column[0] for column in cursor.description]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
     except (OSError, OperationalError):
         return []
-    if not isinstance(configs, list):
-        return []
-    return [config for config in configs if isinstance(config, dict)]
+#write provider details to sqlite
+def write_provider_configs(configs, model_type="chat"):
+    rows = []
+    for config in configs:
+        if not isinstance(config, dict):
+            continue
+        name = str(config.get("provider") or config.get("name") or "").strip()
+        model = str(config.get("model") or "").strip()
+        api_key = str(config.get("api_key") or "").strip()
+        active = 1 if config.get("active") in (True, 1) else 0
+        if name and model:
+            rows.append((name, model, api_key, model_type, active))
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM Providers WHERE type = ?", (model_type,))
+        cursor.executemany(
+            "INSERT INTO Providers (name, model, api_key, type, active) "
+            "VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+    except OperationalError:
+        conn.rollback()
+#move provider.json entries into sqlite once
+def migrate_provider_configs():
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT COUNT(*) FROM Providers")
+        if cursor.fetchone()[0]:
+            return
+    except OperationalError:
+        return
+    try:
+        data = json.loads(PROVIDER_CONFIG_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if isinstance(data, list):
+        groups = {"chat": data}
+    elif isinstance(data, dict):
+        groups = {
+            "chat": data.get("chat_model", []),
+            "embedding": data.get("embedding_model", []),
+        }
+    else:
+        return
+    rows = []
+    for model_type, configs in groups.items():
+        if not isinstance(configs, list):
+            continue
+        for config in configs:
+            if not isinstance(config, dict):
+                continue
+            name = str(config.get("provider") or config.get("name") or "").strip()
+            model = str(config.get("model") or "").strip()
+            api_key = str(config.get("api_key") or "").strip()
+            active = 1 if config.get("active") in (True, 1) else 0
+            if name and model:
+                rows.append((name, model, api_key, model_type, active))
+    if not rows:
+        return
+    cursor.executemany(
+        "INSERT INTO Providers (name, model, api_key, type, active) "
+        "VALUES (?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    try:
+        PROVIDER_CONFIG_PATH.replace(
+            PROVIDER_CONFIG_PATH.with_name(PROVIDER_CONFIG_PATH.name + ".migrated")
+        )
+    except OSError:
+        pass
 #locate a single provider config
 def find_provider_config(configs, provider_name=None):
     if provider_name is None:
         return next((item for item in configs if item.get("active") == 1), None)
     return next(
-        (item for item in configs if str(item.get("name") or "").strip() == provider_name),
+        (item for item in configs if str(item.get("provider") or "").strip() == provider_name),
         None,
     )
 #read subagent details from subagents.json
@@ -196,6 +274,8 @@ CHROMA_PERSIST_DIR = Path(__file__).resolve().parent.parent / "charles_chroma_db
 
 # Import after DB_PATH to avoid circular import
 from database.db import conn
+
+migrate_provider_configs()
 
 # Retrieval
 

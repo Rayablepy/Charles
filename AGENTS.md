@@ -32,7 +32,7 @@ which is `deep_agent.build`: a lazy coroutine singleton opening an
 
 `construct_agent` builds a deep agent with a `CompositeBackend`
 (`/longtermmemories/` -> store, `/project/` -> `~/.Charles/project`), model
-set in `providers.json` under `/project/` path, and subagents. Nodes are `model`, `tools`, plus one per
+set from the SQLite `Providers` table (migrated from `~/.Charles/provider.json`), and subagents. Nodes are `model`, `tools`, plus one per
 lifecycle hook override: `PatchToolCallsMiddleware.before_agent`,
 `MemoryMiddleware.before_agent`, `TodoListMiddleware.after_model`.
 
