@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { applyTheme, readTheme, type Theme } from "@/lib/theme";
 import {
+  EMBEDDING_PROVIDERS,
   FEATURED_PROVIDERS,
   listProviders,
   removeProviderConfig,
@@ -31,6 +32,7 @@ import {
   verifyProvider,
   type ConfiguredProvider,
   type Provider,
+  type ProviderType,
 } from "@/lib/providers";
 import {
   listSubagents,
@@ -58,6 +60,9 @@ export function SettingsDialog() {
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   const [providers, setProviders] = useState<ConfiguredProvider[]>([]);
+  const [embeddingProviders, setEmbeddingProviders] = useState<
+    ConfiguredProvider[]
+  >([]);
   const [subagents, setSubagents] = useState<ConfiguredSubagent[]>([]);
   const [subagentSaving, setSubagentSaving] = useState<string | null>(null);
   const [subagentError, setSubagentError] = useState("");
@@ -69,6 +74,8 @@ export function SettingsDialog() {
   const [memoryError, setMemoryError] = useState("");
   const [memoryNotice, setMemoryNotice] = useState("");
   const [activeProviderId, setActiveProviderId] = useState<string | null>(null);
+  const [activeProviderType, setActiveProviderType] =
+    useState<ProviderType>("chat");
   const [draftModel, setDraftModel] = useState("");
   const [draftKey, setDraftKey] = useState("");
   const [keyVisible, setKeyVisible] = useState(false);
@@ -82,6 +89,7 @@ export function SettingsDialog() {
   useEffect(() => {
     if (!open) return;
     listProviders().then(setProviders).catch(() => {});
+    listProviders("embedding").then(setEmbeddingProviders).catch(() => {});
     listSubagents().then(setSubagents).catch(() => {});
     readAgentMemory()
       .then((content) => {
@@ -93,12 +101,17 @@ export function SettingsDialog() {
       .finally(() => setMemoryLoading(false));
   }, [open]);
 
+  const activeProviderCatalog =
+    activeProviderType === "chat" ? FEATURED_PROVIDERS : EMBEDDING_PROVIDERS;
+  const activeProviderList =
+    activeProviderType === "chat" ? providers : embeddingProviders;
   const activeProvider =
-    FEATURED_PROVIDERS.find((provider) => provider.id === activeProviderId) ??
+    activeProviderCatalog.find((provider) => provider.id === activeProviderId) ??
     null;
   const savedConfig =
-    providers.find((provider) => provider.provider === activeProviderId) ??
-    null;
+    activeProviderList.find(
+      (provider) => provider.provider === activeProviderId,
+    ) ?? null;
 
   const canSave =
     activeProvider !== null &&
@@ -110,18 +123,29 @@ export function SettingsDialog() {
 
   const closeProvider = () => {
     setActiveProviderId(null);
+    setActiveProviderType("chat");
     setKeyVisible(false);
     setSaveError("");
   };
 
-  const startProvider = (provider: Provider) => {
+  const startProvider = (provider: Provider, type: ProviderType) => {
+    const list = type === "chat" ? providers : embeddingProviders;
     const existing =
-      providers.find((item) => item.provider === provider.id) ?? null;
+      list.find((item) => item.provider === provider.id) ?? null;
     setActiveProviderId(provider.id);
+    setActiveProviderType(type);
     setDraftModel(existing?.model ?? "");
     setDraftKey("");
     setKeyVisible(false);
     setSaveError("");
+  };
+
+  const refreshProviders = async (type: ProviderType) => {
+    if (type === "chat") {
+      setProviders(await listProviders());
+    } else {
+      setEmbeddingProviders(await listProviders("embedding"));
+    }
   };
 
   const saveProvider = async () => {
@@ -133,9 +157,12 @@ export function SettingsDialog() {
         activeProvider.id,
         draftModel.trim(),
         draftKey.trim(),
+        activeProviderType,
       );
-      setProviders(await listProviders());
-      await verifyProvider().catch(() => {});
+      await refreshProviders(activeProviderType);
+      if (activeProviderType === "chat") {
+        await verifyProvider().catch(() => {});
+      }
       closeProvider();
     } catch (error) {
       setSaveError(errorMessage(error));
@@ -149,12 +176,16 @@ export function SettingsDialog() {
     setSaving(true);
     setSaveError("");
     try {
-      await activateProvider(activeProvider.id);
-      const verified = await verifyProvider();
-      setProviders(await listProviders());
-      if (!verified) {
-        setSaveError("Provider could not be verified.");
-        return;
+      await activateProvider(activeProvider.id, activeProviderType);
+      if (activeProviderType === "chat") {
+        const verified = await verifyProvider();
+        await refreshProviders(activeProviderType);
+        if (!verified) {
+          setSaveError("Provider could not be verified.");
+          return;
+        }
+      } else {
+        await refreshProviders(activeProviderType);
       }
       closeProvider();
     } catch (error) {
@@ -169,9 +200,11 @@ export function SettingsDialog() {
     setSaving(true);
     setSaveError("");
     try {
-      await removeProviderConfig(activeProvider.id);
-      setProviders(await listProviders());
-      await verifyProvider().catch(() => {});
+      await removeProviderConfig(activeProvider.id, activeProviderType);
+      await refreshProviders(activeProviderType);
+      if (activeProviderType === "chat") {
+        await verifyProvider().catch(() => {});
+      }
       closeProvider();
     } catch (error) {
       setSaveError(errorMessage(error));
@@ -209,6 +242,51 @@ export function SettingsDialog() {
       setMemorySaving(false);
     }
   };
+
+  const renderProviderGrid = (
+    catalog: Provider[],
+    configured: ConfiguredProvider[],
+    type: ProviderType,
+  ) => (
+    <div className="app-provider-grid">
+      {catalog.map((provider) => {
+        const saved = configured.find(
+          (item) => item.provider === provider.id,
+        );
+        const enabled = saved?.active === true;
+        return (
+          <button
+            key={provider.id}
+            type="button"
+            className={cn(
+              "app-provider-card",
+              enabled && "app-provider-card-enabled",
+            )}
+            onClick={() => startProvider(provider, type)}
+          >
+            <span className="app-provider-info">
+              <span className="app-provider-name">{provider.label}</span>
+            </span>
+            <span
+              className={cn(
+                "app-provider-status",
+                saved && !enabled && "app-provider-status-configured",
+                enabled && "app-provider-status-selected",
+              )}
+              aria-hidden="true"
+            />
+            <span className="sr-only">
+              {enabled
+                ? "Selected"
+                : saved
+                  ? "Configured"
+                  : "Not configured"}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <Dialog
@@ -259,11 +337,12 @@ export function SettingsDialog() {
               >
                 <Icon className="size-4" />
                 <span>{label}</span>
-                {id === "providers" && providers.length > 0 && (
-                  <span className="app-settings-nav-count">
-                    {providers.length}
-                  </span>
-                )}
+                {id === "providers" &&
+                  providers.length + embeddingProviders.length > 0 && (
+                    <span className="app-settings-nav-count">
+                      {providers.length + embeddingProviders.length}
+                    </span>
+                  )}
               </button>
             ))}
           </nav>
@@ -422,6 +501,11 @@ export function SettingsDialog() {
               </button>
               <header className="app-settings-header">
                 <h2 className="app-settings-title">{activeProvider.label}</h2>
+                <p className="app-settings-note">
+                  {activeProviderType === "chat"
+                    ? "Chat provider"
+                    : "Embedding provider"}
+                </p>
               </header>
               <form
                 className="app-settings-form"
@@ -530,47 +614,32 @@ export function SettingsDialog() {
             <div className="app-settings-panel">
               <header className="app-settings-header">
                 <h2 className="app-settings-title">Providers</h2>
+                <p className="app-settings-note">
+                  Choose models for chat and embeddings.
+                </p>
               </header>
-              <div className="app-provider-grid">
-                {FEATURED_PROVIDERS.map((provider) => {
-                  const saved = providers.find(
-                    (item) => item.provider === provider.id,
-                  );
-                  const enabled = saved?.active === true;
-                  return (
-                    <button
-                      key={provider.id}
-                      type="button"
-                      className={cn(
-                        "app-provider-card",
-                        enabled && "app-provider-card-enabled",
-                      )}
-                      onClick={() => startProvider(provider)}
-                    >
-                      <span className="app-provider-info">
-                        <span className="app-provider-name">
-                          {provider.label}
-                        </span>
-                      </span>
-                      <span
-                        className={cn(
-                          "app-provider-status",
-                          saved && !enabled && "app-provider-status-configured",
-                          enabled && "app-provider-status-selected",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="sr-only">
-                        {enabled
-                          ? "Selected"
-                          : saved
-                            ? "Configured"
-                            : "Not configured"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <section className="app-provider-section">
+                <div className="app-provider-section-heading">
+                  <h3 className="app-provider-section-title">Chat</h3>
+                  <p className="app-provider-section-note">
+                    Used for conversations and subagents.
+                  </p>
+                </div>
+                {renderProviderGrid(FEATURED_PROVIDERS, providers, "chat")}
+              </section>
+              <section className="app-provider-section">
+                <div className="app-provider-section-heading">
+                  <h3 className="app-provider-section-title">Embedding</h3>
+                  <p className="app-provider-section-note">
+                    Used for document retrieval and memory.
+                  </p>
+                </div>
+                {renderProviderGrid(
+                  EMBEDDING_PROVIDERS,
+                  embeddingProviders,
+                  "embedding",
+                )}
+              </section>
             </div>
           )}
         </section>

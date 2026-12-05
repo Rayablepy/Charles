@@ -15,6 +15,8 @@ export type ConfiguredProvider = {
   active: boolean;
 };
 
+export type ProviderType = "chat" | "embedding";
+
 // Featured LangChain chat integrations; Vertex AI, Cohere, Hugging Face excluded
 export const FEATURED_PROVIDERS: Provider[] = [
   {
@@ -110,6 +112,89 @@ export const FEATURED_PROVIDERS: Provider[] = [
   },
 ];
 
+export const EMBEDDING_PROVIDERS: Provider[] = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    className: "OpenAIEmbeddings",
+    defaultModel: "text-embedding-3-small",
+  },
+  {
+    id: "azure-openai",
+    label: "Azure OpenAI",
+    className: "AzureOpenAIEmbeddings",
+    defaultModel: "text-embedding-3-small",
+  },
+  {
+    id: "google",
+    label: "Google",
+    className: "GoogleGenerativeAIEmbeddings",
+    defaultModel: "text-embedding-004",
+  },
+  {
+    id: "cohere",
+    label: "Cohere",
+    className: "CohereEmbeddings",
+    defaultModel: "embed-english-v3.0",
+  },
+  {
+    id: "mistral",
+    label: "Mistral AI",
+    className: "MistralAIEmbeddings",
+    defaultModel: "mistral-embed",
+  },
+  {
+    id: "ollama",
+    label: "Ollama",
+    className: "OllamaEmbeddings",
+    defaultModel: "nomic-embed-text",
+    keyOptional: true,
+  },
+  {
+    id: "huggingface",
+    label: "Hugging Face",
+    className: "HuggingFaceEmbeddings",
+    defaultModel: "sentence-transformers/all-MiniLM-L6-v2",
+    keyOptional: true,
+  },
+  {
+    id: "voyage",
+    label: "Voyage AI",
+    className: "VoyageAIEmbeddings",
+    defaultModel: "voyage-3",
+  },
+  {
+    id: "jina",
+    label: "Jina AI",
+    className: "JinaEmbeddings",
+    defaultModel: "jina-embeddings-v3",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    className: "TogetherEmbeddings",
+    defaultModel: "togethercomputer/m2-bert-80M-8k-retrieval",
+  },
+  {
+    id: "litellm",
+    label: "LiteLLM",
+    className: "LiteLLMEmbeddings",
+    defaultModel: "openai/text-embedding-3-small",
+  },
+  {
+    id: "databricks",
+    label: "Databricks",
+    className: "DatabricksEmbeddings",
+    defaultModel: "databricks-bge-large-en",
+  },
+  {
+    id: "nvidia",
+    label: "NVIDIA",
+    className: "NVIDIAEmbeddings",
+    defaultModel: "nvidia/llama-3.2-nv-embedqa-1b-v2",
+  },
+];
+
 async function readError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: string };
@@ -125,34 +210,45 @@ export async function saveProviderConfig(
   provider: string,
   model: string,
   apiKey: string,
+  type: ProviderType = "chat",
 ): Promise<void> {
   const response = await fetch(`${INGEST_API_URL}/provider`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider, model, api_key: apiKey }),
+    body: JSON.stringify({ provider, model, api_key: apiKey, type }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }
 
-export async function listProviders(): Promise<ConfiguredProvider[]> {
-  const response = await fetch(`${INGEST_API_URL}/providers`);
+export async function listProviders(
+  type: ProviderType = "chat",
+): Promise<ConfiguredProvider[]> {
+  const response = await fetch(
+    `${INGEST_API_URL}/providers?type=${encodeURIComponent(type)}`,
+  );
   if (!response.ok) throw new Error(await readError(response));
   const body = (await response.json()) as { providers?: ConfiguredProvider[] };
   return body.providers ?? [];
 }
 
-export async function activateProvider(provider: string): Promise<void> {
+export async function activateProvider(
+  provider: string,
+  type: ProviderType = "chat",
+): Promise<void> {
   const response = await fetch(`${INGEST_API_URL}/provider/use`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider }),
+    body: JSON.stringify({ provider, type }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }
 
-export async function removeProviderConfig(provider: string): Promise<void> {
+export async function removeProviderConfig(
+  provider: string,
+  type: ProviderType = "chat",
+): Promise<void> {
   const response = await fetch(
-    `${INGEST_API_URL}/provider/${encodeURIComponent(provider)}`,
+    `${INGEST_API_URL}/provider/${encodeURIComponent(provider)}?type=${encodeURIComponent(type)}`,
     { method: "DELETE" },
   );
   if (!response.ok) throw new Error(await readError(response));

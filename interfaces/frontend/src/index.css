@@ -519,6 +519,22 @@
     @apply bg-accent text-foreground;
   }
 
+  .app-provider-section {
+    @apply flex flex-col gap-2;
+  }
+
+  .app-provider-section-heading {
+    @apply flex flex-col gap-0.5;
+  }
+
+  .app-provider-section-title {
+    @apply text-sm font-semibold;
+  }
+
+  .app-provider-section-note {
+    @apply text-xs text-muted-foreground;
+  }
+
   .app-provider-grid {
     @apply grid gap-2;
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
