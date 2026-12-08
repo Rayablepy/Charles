@@ -29,8 +29,6 @@ MODEL_PROVIDER = "openai"
 LOCAL_MODEL_BASE_URL = "http://localhost:1234/v1"
 
 PROJECT_ROOT = Path.home() / ".Charles"
-PROVIDER_CONFIG_PATH = PROJECT_ROOT / "provider.json"
-SUBAGENT_CONFIG_PATH = PROJECT_ROOT / "subagents.json"
 
 # Runtime process constants
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -62,7 +60,7 @@ else:
     LOCAL_MODEL= None
 '''
 
-# Provider json handling
+# Provider config handling
 # provider id to model harness
 PROVIDER_HARNESSES = {
     "azure-openai": "azure_openai",
@@ -141,55 +139,6 @@ def write_provider_configs(configs, model_type="chat"):
         conn.commit()
     except OperationalError:
         conn.rollback()
-#move provider.json entries into sqlite once
-def migrate_provider_configs():
-    cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT COUNT(*) FROM Providers")
-        if cursor.fetchone()[0]:
-            return
-    except OperationalError:
-        return
-    try:
-        data = json.loads(PROVIDER_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return
-    if isinstance(data, list):
-        groups = {"chat": data}
-    elif isinstance(data, dict):
-        groups = {
-            "chat": data.get("chat_model", []),
-            "embedding": data.get("embedding_model", []),
-        }
-    else:
-        return
-    rows = []
-    for model_type, configs in groups.items():
-        if not isinstance(configs, list):
-            continue
-        for config in configs:
-            if not isinstance(config, dict):
-                continue
-            name = str(config.get("provider") or config.get("name") or "").strip()
-            model = str(config.get("model") or "").strip()
-            api_key = str(config.get("api_key") or "").strip()
-            active = 1 if config.get("active") in (True, 1) else 0
-            if name and model:
-                rows.append((name, model, api_key, model_type, active))
-    if not rows:
-        return
-    cursor.executemany(
-        "INSERT INTO Providers (name, model, api_key, type, active) "
-        "VALUES (?, ?, ?, ?, ?)",
-        rows,
-    )
-    conn.commit()
-    try:
-        PROVIDER_CONFIG_PATH.replace(
-            PROVIDER_CONFIG_PATH.with_name(PROVIDER_CONFIG_PATH.name + ".migrated")
-        )
-    except OSError:
-        pass
 #locate a single provider config
 def find_provider_config(configs, provider_name=None):
     if provider_name is None:
@@ -198,20 +147,38 @@ def find_provider_config(configs, provider_name=None):
         (item for item in configs if str(item.get("provider") or "").strip() == provider_name),
         None,
     )
-#read subagent details from subagents.json
+#read subagent details from sqlite
 def read_subagent_configs():
+    cursor = conn.cursor()
     try:
-        configs = json.loads(SUBAGENT_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        cursor.execute("SELECT name, enabled FROM Subagents ORDER BY id")
+        return [
+            {"subagent": name, "enabled": bool(enabled)}
+            for name, enabled in cursor.fetchall()
+        ]
+    except (OSError, OperationalError):
         return []
-    if not isinstance(configs, list):
-        return []
-    return [config for config in configs if isinstance(config, dict)]
 
-#write subagent details to subagents.json
+#write subagent details to sqlite
 def write_subagent_configs(configs):
-    SUBAGENT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SUBAGENT_CONFIG_PATH.write_text(json.dumps(configs), encoding="utf-8")
+    rows = []
+    for config in configs:
+        if not isinstance(config, dict):
+            continue
+        name = str(config.get("subagent") or config.get("name") or "").strip()
+        enabled = 1 if config.get("enabled") is True else 0
+        if name:
+            rows.append((name, enabled))
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM Subagents")
+        cursor.executemany(
+            "INSERT INTO Subagents (name, enabled) VALUES (?, ?)",
+            rows,
+        )
+        conn.commit()
+    except OperationalError:
+        conn.rollback()
 
 #locate a single subagent config
 def find_subagent_config(configs, name):
@@ -223,8 +190,9 @@ def find_subagent_config(configs, name):
 #hash saved subagent details
 def subagent_config_signature():
     try:
-        return hashlib.sha256(SUBAGENT_CONFIG_PATH.read_bytes()).hexdigest()
-    except OSError:
+        payload = json.dumps(read_subagent_configs(), sort_keys=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    except (OSError, OperationalError):
         return None
 
 #resolve configured subagent state
@@ -274,8 +242,6 @@ CHROMA_PERSIST_DIR = Path(__file__).resolve().parent.parent / "charles_chroma_db
 
 # Import after DB_PATH to avoid circular import
 from database.db import conn
-
-migrate_provider_configs()
 
 # Retrieval
 

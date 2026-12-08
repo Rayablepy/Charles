@@ -22,7 +22,12 @@ cursor.execute(
     "type TEXT NOT NULL, "
     "active INTEGER DEFAULT 0)"
 )
-
+cursor.execute(
+    "CREATE TABLE IF NOT EXISTS Subagents ("
+    "id INTEGER PRIMARY KEY,"
+    "name TEXT NOT NULL UNIQUE,"
+    "enabled INTEGER DEFAULT 1)"
+)
 try:
     conn.commit()
     #print("Table created successfully")
