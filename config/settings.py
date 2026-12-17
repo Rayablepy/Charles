@@ -259,7 +259,7 @@ def build_embedding_model():
     api_key = str(config.get("api_key") or "").strip()
     if not provider or not model:
         return None
-    if not api_key and provider != "ollama":
+    if not api_key and provider not in ("ollama", "huggingface"):
         return None
 
     params = {}
@@ -268,7 +268,7 @@ def build_embedding_model():
     #TODO potentially add additional params for embedding model configuration
     harness = EMBEDDING_PROVIDER_HARNESSES.get(provider)
     if harness:
-        return init_embeddings(model=model, model_provider=harness, **params)
+        return init_embeddings(model=model, provider=harness, **params)
     target = EMBEDDING_PROVIDER_CLASSES.get(provider)
     if not target:
         return None
