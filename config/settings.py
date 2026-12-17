@@ -2,25 +2,18 @@ import hashlib
 import json
 import os
 import sys
+
 from dotenv import load_dotenv
 from importlib import import_module
 from pathlib import Path
 
 from sqlite3 import OperationalError
 from langchain.chat_models import init_chat_model
+from langchain.embeddings import init_embeddings
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 load_dotenv()
-#Langfuse tracing, configure on/off by setting default to bool value
-def check_langfuse(langfuse_enabled=True):
-    langfuse=get_client()
-    if langfuse.auth_check() and langfuse_enabled:
-        print("Langfuse auth passed, tracing enabled")
-        handler=CallbackHandler()
-        return handler
-    else:
-        print("Langfuse auth failed,tracing disabled")
-        return None
+
 #Model constants
 CHAT_MODEL_NAME=os.getenv("CHAT_MODEL_NAME")
 LOCAL_MODEL_NAME=os.getenv("LOCAL_MODEL_NAME")
@@ -48,21 +41,21 @@ PROBE_TIMEOUT = 1.0
 STARTUP_WAIT = 60.0
 SHUTDOWN_WAIT = 5.0
 POLL_INTERVAL = 0.5
-'''
-if LOCAL_MODEL_NAME:
-    LOCAL_MODEL= init_chat_model(
-        model=LOCAL_MODEL_NAME,
-        model_provider=MODEL_PROVIDER,
-        base_url=LOCAL_MODEL_BASE_URL,
-        api_key="smth", #this can be anything
-    )
-else:
-    LOCAL_MODEL= None
-'''
+
+#Langfuse tracing, configure on/off by setting default to bool value
+def check_langfuse(langfuse_enabled=True):
+    langfuse=get_client()
+    if langfuse.auth_check() and langfuse_enabled:
+        print("Langfuse auth passed, tracing enabled")
+        handler=CallbackHandler()
+        return handler
+    else:
+        print("Langfuse auth failed,tracing disabled")
+        return None
 
 # Provider config handling
 # provider id to model harness
-PROVIDER_HARNESSES = {
+CHAT_PROVIDER_HARNESSES = {
     "azure-openai": "azure_openai",
     "openai": "openai",
     "anthropic": "anthropic",
@@ -79,10 +72,31 @@ PROVIDER_HARNESSES = {
 }
 
 # init_chat_model has no harness for these
-PROVIDER_CLASSES = {
+CHAT_PROVIDER_CLASSES = {
     "databricks": ("databricks_langchain", "ChatDatabricks"),
     "amazon-nova": ("langchain_amazon_nova", "ChatAmazonNova"),
 }
+
+EMBEDDING_PROVIDER_HARNESSES = {
+    "openai": "openai",
+    "azure-openai": "azure_openai",
+    "google": "google_genai",
+    "cohere": "cohere",
+    "mistral": "mistralai",
+    "ollama": "ollama",
+    "huggingface": "huggingface",
+}
+
+# init_embeddings has no harness for these
+EMBEDDING_PROVIDER_CLASSES = {
+    "voyage": ("langchain_voyageai", "VoyageAIEmbeddings"),
+    "jina": ("langchain_community.embeddings", "JinaEmbeddings"),
+    "together": ("langchain_together", "TogetherEmbeddings"),
+    "litellm": ("langchain_litellm", "LiteLLMEmbeddings"),
+    "databricks": ("databricks_langchain", "DatabricksEmbeddings"),
+    "nvidia": ("langchain_nvidia_ai_endpoints", "NVIDIAEmbeddings"),
+}
+
 #Optional params for model building
 MODEL_PARAM_NAMES = ("temperature", "max_tokens", "timeout", "max_retries", "base_url")
 
@@ -226,15 +240,40 @@ def build_provider_model():
     for name in MODEL_PARAM_NAMES:
         if config.get(name) is not None:
             params[name] = config[name]
-    harness = PROVIDER_HARNESSES.get(provider)
+    harness = CHAT_PROVIDER_HARNESSES.get(provider)
     if harness:
         return init_chat_model(model=model, model_provider=harness, **params)
-    target = PROVIDER_CLASSES.get(provider)
+    target = CHAT_PROVIDER_CLASSES.get(provider)
     if not target:
         return None
     module = import_module(target[0])
     return getattr(module, target[1])(model=model, **params)
+#construct embedding provider model
+def build_embedding_model():
+    config = find_provider_config(read_provider_configs(model_type="embedding"))
+    if config is None:
+        return None
 
+    provider = str(config.get("provider") or "").strip()
+    model = str(config.get("model") or "").strip()
+    api_key = str(config.get("api_key") or "").strip()
+    if not provider or not model:
+        return None
+    if not api_key and provider != "ollama":
+        return None
+
+    params = {}
+    if api_key:
+        params["api_key"] = api_key
+    #TODO potentially add additional params for embedding model configuration
+    harness = EMBEDDING_PROVIDER_HARNESSES.get(provider)
+    if harness:
+        return init_embeddings(model=model, model_provider=harness, **params)
+    target = EMBEDDING_PROVIDER_CLASSES.get(provider)
+    if not target:
+        return None
+    module = import_module(target[0])
+    return getattr(module, target[1])(model=model, **params)
 # Persistence
 
 DB_PATH = Path(__file__).resolve().parent.parent / "database" / "database.db"
