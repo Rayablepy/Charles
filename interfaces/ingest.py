@@ -10,11 +10,13 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
+from typing import Literal
 from config.settings import (
     CHROMA_PERSIST_DIR,
     DEFAULT_INGEST_PORT,
     INGEST_HOST,
     PROJECT_ROOT,
+    build_embedding_model,
     build_provider_model,
     find_provider_config,
     find_subagent_config,
@@ -55,16 +57,16 @@ max_jobs = 200
 #ingest api config
 ingest_port = int(os.getenv("INGEST_API_PORT", str(DEFAULT_INGEST_PORT)))
 
+ProviderType = Literal["chat", "embedding"]
+
 #pydantic outputs for fastapi endpoints
 class ProviderConfig(BaseModel):
     provider: str
     model: str
     api_key: str = ""
-    type: str = "chat"
 
 class ProviderSelection(BaseModel):
     provider: str
-    type: str = "chat"
 
 class SubagentConfig(BaseModel):
     subagent:str
@@ -153,12 +155,11 @@ async def list_subagents() -> dict:
         ]
     }
 
-@app.post("/provider", status_code=HTTPStatus.OK)
-async def set_provider(config: ProviderConfig) -> dict:
+@app.post("/providers/{model_type}", status_code=HTTPStatus.OK)
+async def set_provider(model_type: ProviderType, config: ProviderConfig) -> dict:
     provider = config.provider.strip()
     model = config.model.strip()
     api_key = config.api_key.strip()
-    model_type = config.type.strip() or "chat"
     if not provider or not model:
         raise HTTPException(status_code=400, detail="provider and model are required")
     configs = read_provider_configs(model_type)
@@ -173,9 +174,8 @@ async def set_provider(config: ProviderConfig) -> dict:
     write_provider_configs(configs, model_type)
     return {"ok": True, "provider": provider, "model": model, "type": model_type}
 
-@app.get("/providers")
-async def list_providers(type: str = Query("chat")) -> dict:
-    model_type = type.strip() or "chat"
+@app.get("/providers/{model_type}")
+async def list_providers(model_type: ProviderType) -> dict:
     return {
         "providers": [
             {
@@ -187,10 +187,9 @@ async def list_providers(type: str = Query("chat")) -> dict:
         ]
     }
 
-@app.post("/provider/use")
-async def use_provider(selection: ProviderSelection) -> dict:
+@app.post("/providers/{model_type}/use")
+async def use_provider(model_type: ProviderType, selection: ProviderSelection) -> dict:
     provider = selection.provider.strip()
-    model_type = selection.type.strip() or "chat"
     configs = read_provider_configs(model_type)
     if find_provider_config(configs, provider) is None:
         raise HTTPException(status_code=404, detail="provider is not configured")
@@ -199,9 +198,8 @@ async def use_provider(selection: ProviderSelection) -> dict:
     write_provider_configs(configs, model_type)
     return {"ok": True, "provider": provider, "type": model_type}
 
-@app.delete("/provider/{provider}")
-async def delete_provider(provider: str, type: str = Query("chat")) -> dict:
-    model_type = type.strip() or "chat"
+@app.delete("/providers/{model_type}/{provider}")
+async def delete_provider(model_type: ProviderType, provider: str) -> dict:
     configs = read_provider_configs(model_type)
     entry = find_provider_config(configs, provider)
     if entry is None:
@@ -209,11 +207,13 @@ async def delete_provider(provider: str, type: str = Query("chat")) -> dict:
     write_provider_configs([config for config in configs if config is not entry], model_type)
     return {"ok": True}
 
-@app.post("/provider/verify")
-async def check_provider():
-    if build_provider_model() is None:
-        return {"verified":False}
-    return {"verified":True}
+@app.post("/providers/{model_type}/verify")
+async def check_provider(model_type: ProviderType) -> dict:
+    try:
+        model = build_provider_model() if model_type == "chat" else build_embedding_model()
+    except Exception:
+        return {"verified": False}
+    return {"verified": model is not None}
 
 async def stream_file(file: UploadFile, staging: str) -> int:
     size = 0

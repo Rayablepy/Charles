@@ -212,10 +212,10 @@ export async function saveProviderConfig(
   apiKey: string,
   type: ProviderType = "chat",
 ): Promise<void> {
-  const response = await fetch(`${INGEST_API_URL}/provider`, {
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider, model, api_key: apiKey, type }),
+    body: JSON.stringify({ provider, model, api_key: apiKey }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }
@@ -223,9 +223,7 @@ export async function saveProviderConfig(
 export async function listProviders(
   type: ProviderType = "chat",
 ): Promise<ConfiguredProvider[]> {
-  const response = await fetch(
-    `${INGEST_API_URL}/providers?type=${encodeURIComponent(type)}`,
-  );
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}`);
   if (!response.ok) throw new Error(await readError(response));
   const body = (await response.json()) as { providers?: ConfiguredProvider[] };
   return body.providers ?? [];
@@ -235,10 +233,10 @@ export async function activateProvider(
   provider: string,
   type: ProviderType = "chat",
 ): Promise<void> {
-  const response = await fetch(`${INGEST_API_URL}/provider/use`, {
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}/use`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider, type }),
+    body: JSON.stringify({ provider }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }
@@ -248,13 +246,20 @@ export async function removeProviderConfig(
   type: ProviderType = "chat",
 ): Promise<void> {
   const response = await fetch(
-    `${INGEST_API_URL}/provider/${encodeURIComponent(provider)}?type=${encodeURIComponent(type)}`,
+    `${INGEST_API_URL}/providers/${type}/${encodeURIComponent(provider)}`,
     { method: "DELETE" },
   );
   if (!response.ok) throw new Error(await readError(response));
 }
 
-let providerVerified: boolean | null = null;
+const EMPTY_PROVIDER_VERIFICATION: Record<ProviderType, boolean | null> = {
+  chat: null,
+  embedding: null,
+};
+
+let providerVerified: Record<ProviderType, boolean | null> = {
+  ...EMPTY_PROVIDER_VERIFICATION,
+};
 const providerListeners = new Set<() => void>();
 
 function subscribeProvider(listener: () => void) {
@@ -262,28 +267,41 @@ function subscribeProvider(listener: () => void) {
   return () => providerListeners.delete(listener);
 }
 
-function setProviderVerified(value: boolean) {
-  if (providerVerified === value) return;
-  providerVerified = value;
+function setProviderVerified(type: ProviderType, value: boolean) {
+  if (providerVerified[type] === value) return;
+  providerVerified = { ...providerVerified, [type]: value };
   for (const listener of providerListeners) listener();
 }
 
-export function useProviderVerified(): boolean | null {
-  return useSyncExternalStore(subscribeProvider, () => providerVerified, () => null);
+export function useProviderVerified(): boolean {
+  const state = useSyncExternalStore(
+    subscribeProvider,
+    () => providerVerified,
+    () => EMPTY_PROVIDER_VERIFICATION,
+  );
+  return state.chat === true && state.embedding === true;
 }
 
-export async function verifyProvider(): Promise<boolean> {
+export async function verifyProvider(type: ProviderType): Promise<boolean> {
   try {
-    const response = await fetch(`${INGEST_API_URL}/provider/verify`, {
+    const response = await fetch(`${INGEST_API_URL}/providers/${type}/verify`, {
       method: "POST",
     });
     if (!response.ok) throw new Error(await readError(response));
     const body = (await response.json()) as { verified?: boolean };
     const verified = body.verified === true;
-    setProviderVerified(verified);
+    setProviderVerified(type, verified);
     return verified;
   } catch (error) {
-    setProviderVerified(false);
+    setProviderVerified(type, false);
     throw error;
   }
+}
+
+export async function verifyProviders(): Promise<Record<ProviderType, boolean>> {
+  await Promise.allSettled([verifyProvider("chat"), verifyProvider("embedding")]);
+  return {
+    chat: providerVerified.chat === true,
+    embedding: providerVerified.embedding === true,
+  };
 }

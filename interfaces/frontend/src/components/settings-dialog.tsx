@@ -29,7 +29,7 @@ import {
   removeProviderConfig,
   saveProviderConfig,
   activateProvider,
-  verifyProvider,
+  verifyProviders,
   type ConfiguredProvider,
   type Provider,
   type ProviderType,
@@ -160,9 +160,7 @@ export function SettingsDialog() {
         activeProviderType,
       );
       await refreshProviders(activeProviderType);
-      if (activeProviderType === "chat") {
-        await verifyProvider().catch(() => {});
-      }
+      await verifyProviders();
       closeProvider();
     } catch (error) {
       setSaveError(errorMessage(error));
@@ -177,15 +175,11 @@ export function SettingsDialog() {
     setSaveError("");
     try {
       await activateProvider(activeProvider.id, activeProviderType);
-      if (activeProviderType === "chat") {
-        const verified = await verifyProvider();
-        await refreshProviders(activeProviderType);
-        if (!verified) {
-          setSaveError("Provider could not be verified.");
-          return;
-        }
-      } else {
-        await refreshProviders(activeProviderType);
+      const verified = await verifyProviders();
+      await refreshProviders(activeProviderType);
+      if (!verified[activeProviderType]) {
+        setSaveError("Provider could not be verified.");
+        return;
       }
       closeProvider();
     } catch (error) {
@@ -202,9 +196,7 @@ export function SettingsDialog() {
     try {
       await removeProviderConfig(activeProvider.id, activeProviderType);
       await refreshProviders(activeProviderType);
-      if (activeProviderType === "chat") {
-        await verifyProvider().catch(() => {});
-      }
+      await verifyProviders();
       closeProvider();
     } catch (error) {
       setSaveError(errorMessage(error));
