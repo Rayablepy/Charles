@@ -2,24 +2,18 @@ import hashlib
 import json
 import os
 import sys
+
 from dotenv import load_dotenv
 from importlib import import_module
 from pathlib import Path
 
+from sqlite3 import OperationalError
 from langchain.chat_models import init_chat_model
+from langchain.embeddings import init_embeddings
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 load_dotenv()
-#Langfuse tracing, configure on/off by setting default to bool value
-def check_langfuse(langfuse_enabled=True):
-    langfuse=get_client()
-    if langfuse.auth_check() and langfuse_enabled:
-        print("Langfuse auth passed, tracing enabled")
-        handler=CallbackHandler()
-        return handler
-    else:
-        print("Langfuse auth failed,tracing disabled")
-        return None
+
 #Model constants
 CHAT_MODEL_NAME=os.getenv("CHAT_MODEL_NAME")
 LOCAL_MODEL_NAME=os.getenv("LOCAL_MODEL_NAME")
@@ -28,8 +22,6 @@ MODEL_PROVIDER = "openai"
 LOCAL_MODEL_BASE_URL = "http://localhost:1234/v1"
 
 PROJECT_ROOT = Path.home() / ".Charles"
-PROVIDER_CONFIG_PATH = PROJECT_ROOT / "provider.json"
-SUBAGENT_CONFIG_PATH = PROJECT_ROOT / "subagents.json"
 
 # Runtime process constants
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -49,21 +41,21 @@ PROBE_TIMEOUT = 1.0
 STARTUP_WAIT = 60.0
 SHUTDOWN_WAIT = 5.0
 POLL_INTERVAL = 0.5
-'''
-if LOCAL_MODEL_NAME:
-    LOCAL_MODEL= init_chat_model(
-        model=LOCAL_MODEL_NAME,
-        model_provider=MODEL_PROVIDER,
-        base_url=LOCAL_MODEL_BASE_URL,
-        api_key="smth", #this can be anything
-    )
-else:
-    LOCAL_MODEL= None
-'''
 
-# Provider json handling
+#Langfuse tracing, configure on/off by setting default to bool value
+def check_langfuse(langfuse_enabled=True):
+    langfuse=get_client()
+    if langfuse.auth_check() and langfuse_enabled:
+        print("Langfuse auth passed, tracing enabled")
+        handler=CallbackHandler()
+        return handler
+    else:
+        print("Langfuse auth failed,tracing disabled")
+        return None
+
+# Provider config handling
 # provider id to model harness
-PROVIDER_HARNESSES = {
+CHAT_PROVIDER_HARNESSES = {
     "azure-openai": "azure_openai",
     "openai": "openai",
     "anthropic": "anthropic",
@@ -80,50 +72,127 @@ PROVIDER_HARNESSES = {
 }
 
 # init_chat_model has no harness for these
-PROVIDER_CLASSES = {
+CHAT_PROVIDER_CLASSES = {
     "databricks": ("databricks_langchain", "ChatDatabricks"),
     "amazon-nova": ("langchain_amazon_nova", "ChatAmazonNova"),
 }
+
+EMBEDDING_PROVIDER_HARNESSES = {
+    "openai": "openai",
+    "azure-openai": "azure_openai",
+    "google": "google_genai",
+    "cohere": "cohere",
+    "mistral": "mistralai",
+    "ollama": "ollama",
+    "huggingface": "huggingface",
+}
+
+# init_embeddings has no harness for these
+EMBEDDING_PROVIDER_CLASSES = {
+    "voyage": ("langchain_voyageai", "VoyageAIEmbeddings"),
+    "jina": ("langchain_community.embeddings", "JinaEmbeddings"),
+    "together": ("langchain_together", "TogetherEmbeddings"),
+    "litellm": ("langchain_litellm", "LiteLLMEmbeddings"),
+    "databricks": ("databricks_langchain", "DatabricksEmbeddings"),
+    "nvidia": ("langchain_nvidia_ai_endpoints", "NVIDIAEmbeddings"),
+}
+
 #Optional params for model building
 MODEL_PARAM_NAMES = ("temperature", "max_tokens", "timeout", "max_retries", "base_url")
 
-#hash saved provider details
+#hash saved provider details for unique config lock in main agent core
 def provider_config_signature():
+    cursor = conn.cursor()
     try:
-        return hashlib.sha256(PROVIDER_CONFIG_PATH.read_bytes()).hexdigest()
-    except OSError:
+        cursor.execute("SELECT * FROM Providers ORDER BY 1")
+        columns = [column[0] for column in cursor.description]
+        rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
+        payload = json.dumps(rows, sort_keys=True, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    except (OSError, OperationalError):
         return None
-#read provider details from provider.json
-def read_provider_configs():
+#read provider details from sqlite
+def read_provider_configs(model_type="chat"):
+    cursor = conn.cursor()
     try:
-        configs = json.loads(PROVIDER_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        if model_type is None:
+            cursor.execute(
+                "SELECT name AS provider, model, api_key, active, type "
+                "FROM Providers ORDER BY id"
+            )
+        else:
+            cursor.execute(
+                "SELECT name AS provider, model, api_key, active "
+                "FROM Providers WHERE type = ? ORDER BY id",
+                (model_type,),
+            )
+        columns = [column[0] for column in cursor.description]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    except (OSError, OperationalError):
         return []
-    if not isinstance(configs, list):
-        return []
-    return [config for config in configs if isinstance(config, dict)]
+#write provider details to sqlite
+def write_provider_configs(configs, model_type="chat"):
+    rows = []
+    for config in configs:
+        if not isinstance(config, dict):
+            continue
+        name = str(config.get("provider") or config.get("name") or "").strip()
+        model = str(config.get("model") or "").strip()
+        api_key = str(config.get("api_key") or "").strip()
+        active = 1 if config.get("active") in (True, 1) else 0
+        if name and model:
+            rows.append((name, model, api_key, model_type, active))
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM Providers WHERE type = ?", (model_type,))
+        cursor.executemany(
+            "INSERT INTO Providers (name, model, api_key, type, active) "
+            "VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+    except OperationalError:
+        conn.rollback()
 #locate a single provider config
 def find_provider_config(configs, provider_name=None):
     if provider_name is None:
-        return next((item for item in configs if item.get("active") is True), None)
+        return next((item for item in configs if item.get("active") == 1), None)
     return next(
         (item for item in configs if str(item.get("provider") or "").strip() == provider_name),
         None,
     )
-#read subagent details from subagents.json
+#read subagent details from sqlite
 def read_subagent_configs():
+    cursor = conn.cursor()
     try:
-        configs = json.loads(SUBAGENT_CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        cursor.execute("SELECT name, enabled FROM Subagents ORDER BY id")
+        return [
+            {"subagent": name, "enabled": bool(enabled)}
+            for name, enabled in cursor.fetchall()
+        ]
+    except (OSError, OperationalError):
         return []
-    if not isinstance(configs, list):
-        return []
-    return [config for config in configs if isinstance(config, dict)]
 
-#write subagent details to subagents.json
+#write subagent details to sqlite
 def write_subagent_configs(configs):
-    SUBAGENT_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SUBAGENT_CONFIG_PATH.write_text(json.dumps(configs), encoding="utf-8")
+    rows = []
+    for config in configs:
+        if not isinstance(config, dict):
+            continue
+        name = str(config.get("subagent") or config.get("name") or "").strip()
+        enabled = 1 if config.get("enabled") is True else 0
+        if name:
+            rows.append((name, enabled))
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM Subagents")
+        cursor.executemany(
+            "INSERT INTO Subagents (name, enabled) VALUES (?, ?)",
+            rows,
+        )
+        conn.commit()
+    except OperationalError:
+        conn.rollback()
 
 #locate a single subagent config
 def find_subagent_config(configs, name):
@@ -135,8 +204,9 @@ def find_subagent_config(configs, name):
 #hash saved subagent details
 def subagent_config_signature():
     try:
-        return hashlib.sha256(SUBAGENT_CONFIG_PATH.read_bytes()).hexdigest()
-    except OSError:
+        payload = json.dumps(read_subagent_configs(), sort_keys=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    except (OSError, OperationalError):
         return None
 
 #resolve configured subagent state
@@ -170,19 +240,47 @@ def build_provider_model():
     for name in MODEL_PARAM_NAMES:
         if config.get(name) is not None:
             params[name] = config[name]
-    harness = PROVIDER_HARNESSES.get(provider)
+    harness = CHAT_PROVIDER_HARNESSES.get(provider)
     if harness:
         return init_chat_model(model=model, model_provider=harness, **params)
-    target = PROVIDER_CLASSES.get(provider)
+    target = CHAT_PROVIDER_CLASSES.get(provider)
     if not target:
         return None
     module = import_module(target[0])
     return getattr(module, target[1])(model=model, **params)
+#construct embedding provider model
+def build_embedding_model():
+    config = find_provider_config(read_provider_configs(model_type="embedding"))
+    if config is None:
+        return None
 
+    provider = str(config.get("provider") or "").strip()
+    model = str(config.get("model") or "").strip()
+    api_key = str(config.get("api_key") or "").strip()
+    if not provider or not model:
+        return None
+    if not api_key and provider not in ("ollama", "huggingface"):
+        return None
+
+    params = {}
+    if api_key:
+        params["api_key"] = api_key
+    #TODO potentially add additional params for embedding model configuration
+    harness = EMBEDDING_PROVIDER_HARNESSES.get(provider)
+    if harness:
+        return init_embeddings(model=model, provider=harness, **params)
+    target = EMBEDDING_PROVIDER_CLASSES.get(provider)
+    if not target:
+        return None
+    module = import_module(target[0])
+    return getattr(module, target[1])(model=model, **params)
 # Persistence
 
 DB_PATH = Path(__file__).resolve().parent.parent / "database" / "database.db"
 CHROMA_PERSIST_DIR = Path(__file__).resolve().parent.parent / "charles_chroma_db"
+
+# Import after DB_PATH to avoid circular import
+from database.db import conn
 
 # Retrieval
 

@@ -15,6 +15,8 @@ export type ConfiguredProvider = {
   active: boolean;
 };
 
+export type ProviderType = "chat" | "embedding";
+
 // Featured LangChain chat integrations; Vertex AI, Cohere, Hugging Face excluded
 export const FEATURED_PROVIDERS: Provider[] = [
   {
@@ -110,6 +112,89 @@ export const FEATURED_PROVIDERS: Provider[] = [
   },
 ];
 
+export const EMBEDDING_PROVIDERS: Provider[] = [
+  {
+    id: "openai",
+    label: "OpenAI",
+    className: "OpenAIEmbeddings",
+    defaultModel: "text-embedding-3-small",
+  },
+  {
+    id: "azure-openai",
+    label: "Azure OpenAI",
+    className: "AzureOpenAIEmbeddings",
+    defaultModel: "text-embedding-3-small",
+  },
+  {
+    id: "google",
+    label: "Google",
+    className: "GoogleGenerativeAIEmbeddings",
+    defaultModel: "text-embedding-004",
+  },
+  {
+    id: "cohere",
+    label: "Cohere",
+    className: "CohereEmbeddings",
+    defaultModel: "embed-english-v3.0",
+  },
+  {
+    id: "mistral",
+    label: "Mistral AI",
+    className: "MistralAIEmbeddings",
+    defaultModel: "mistral-embed",
+  },
+  {
+    id: "ollama",
+    label: "Ollama",
+    className: "OllamaEmbeddings",
+    defaultModel: "nomic-embed-text",
+    keyOptional: true,
+  },
+  {
+    id: "huggingface",
+    label: "Hugging Face",
+    className: "HuggingFaceEmbeddings",
+    defaultModel: "sentence-transformers/all-MiniLM-L6-v2",
+    keyOptional: true,
+  },
+  {
+    id: "voyage",
+    label: "Voyage AI",
+    className: "VoyageAIEmbeddings",
+    defaultModel: "voyage-3",
+  },
+  {
+    id: "jina",
+    label: "Jina AI",
+    className: "JinaEmbeddings",
+    defaultModel: "jina-embeddings-v3",
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    className: "TogetherEmbeddings",
+    defaultModel: "togethercomputer/m2-bert-80M-8k-retrieval",
+  },
+  {
+    id: "litellm",
+    label: "LiteLLM",
+    className: "LiteLLMEmbeddings",
+    defaultModel: "openai/text-embedding-3-small",
+  },
+  {
+    id: "databricks",
+    label: "Databricks",
+    className: "DatabricksEmbeddings",
+    defaultModel: "databricks-bge-large-en",
+  },
+  {
+    id: "nvidia",
+    label: "NVIDIA",
+    className: "NVIDIAEmbeddings",
+    defaultModel: "nvidia/llama-3.2-nv-embedqa-1b-v2",
+  },
+];
+
 async function readError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { detail?: string };
@@ -125,8 +210,9 @@ export async function saveProviderConfig(
   provider: string,
   model: string,
   apiKey: string,
+  type: ProviderType = "chat",
 ): Promise<void> {
-  const response = await fetch(`${INGEST_API_URL}/provider`, {
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider, model, api_key: apiKey }),
@@ -134,15 +220,20 @@ export async function saveProviderConfig(
   if (!response.ok) throw new Error(await readError(response));
 }
 
-export async function listProviders(): Promise<ConfiguredProvider[]> {
-  const response = await fetch(`${INGEST_API_URL}/providers`);
+export async function listProviders(
+  type: ProviderType = "chat",
+): Promise<ConfiguredProvider[]> {
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}`);
   if (!response.ok) throw new Error(await readError(response));
   const body = (await response.json()) as { providers?: ConfiguredProvider[] };
   return body.providers ?? [];
 }
 
-export async function activateProvider(provider: string): Promise<void> {
-  const response = await fetch(`${INGEST_API_URL}/provider/use`, {
+export async function activateProvider(
+  provider: string,
+  type: ProviderType = "chat",
+): Promise<void> {
+  const response = await fetch(`${INGEST_API_URL}/providers/${type}/use`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ provider }),
@@ -150,15 +241,25 @@ export async function activateProvider(provider: string): Promise<void> {
   if (!response.ok) throw new Error(await readError(response));
 }
 
-export async function removeProviderConfig(provider: string): Promise<void> {
+export async function removeProviderConfig(
+  provider: string,
+  type: ProviderType = "chat",
+): Promise<void> {
   const response = await fetch(
-    `${INGEST_API_URL}/provider/${encodeURIComponent(provider)}`,
+    `${INGEST_API_URL}/providers/${type}/${encodeURIComponent(provider)}`,
     { method: "DELETE" },
   );
   if (!response.ok) throw new Error(await readError(response));
 }
 
-let providerVerified: boolean | null = null;
+const EMPTY_PROVIDER_VERIFICATION: Record<ProviderType, boolean | null> = {
+  chat: null,
+  embedding: null,
+};
+
+let providerVerified: Record<ProviderType, boolean | null> = {
+  ...EMPTY_PROVIDER_VERIFICATION,
+};
 const providerListeners = new Set<() => void>();
 
 function subscribeProvider(listener: () => void) {
@@ -166,28 +267,41 @@ function subscribeProvider(listener: () => void) {
   return () => providerListeners.delete(listener);
 }
 
-function setProviderVerified(value: boolean) {
-  if (providerVerified === value) return;
-  providerVerified = value;
+function setProviderVerified(type: ProviderType, value: boolean) {
+  if (providerVerified[type] === value) return;
+  providerVerified = { ...providerVerified, [type]: value };
   for (const listener of providerListeners) listener();
 }
 
-export function useProviderVerified(): boolean | null {
-  return useSyncExternalStore(subscribeProvider, () => providerVerified, () => null);
+export function useProviderVerified(): boolean {
+  const state = useSyncExternalStore(
+    subscribeProvider,
+    () => providerVerified,
+    () => EMPTY_PROVIDER_VERIFICATION,
+  );
+  return state.chat === true && state.embedding === true;
 }
 
-export async function verifyProvider(): Promise<boolean> {
+export async function verifyProvider(type: ProviderType): Promise<boolean> {
   try {
-    const response = await fetch(`${INGEST_API_URL}/provider/verify`, {
+    const response = await fetch(`${INGEST_API_URL}/providers/${type}/verify`, {
       method: "POST",
     });
     if (!response.ok) throw new Error(await readError(response));
     const body = (await response.json()) as { verified?: boolean };
     const verified = body.verified === true;
-    setProviderVerified(verified);
+    setProviderVerified(type, verified);
     return verified;
   } catch (error) {
-    setProviderVerified(false);
+    setProviderVerified(type, false);
     throw error;
   }
+}
+
+export async function verifyProviders(): Promise<Record<ProviderType, boolean>> {
+  await Promise.allSettled([verifyProvider("chat"), verifyProvider("embedding")]);
+  return {
+    chat: providerVerified.chat === true,
+    embedding: providerVerified.embedding === true,
+  };
 }

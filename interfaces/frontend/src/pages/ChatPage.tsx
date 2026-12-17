@@ -8,7 +8,7 @@ import { FileBrowser } from "@/components/file-browser";
 import { MemoryBrowser } from "@/components/memory-browser";
 import { InterruptPrompt } from "@/components/assistant-ui/elements/interrupt.aui";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
-import { verifyProvider } from "@/lib/providers";
+import { verifyProviders } from "@/lib/providers";
 
 export default function ChatPage() {
   const [selectedThreadId, setSelectedThreadId] = useState<
@@ -17,7 +17,7 @@ export default function ChatPage() {
   const [view, setView] = useState<AppView>("chat");
 
   useEffect(() => {
-    verifyProvider().catch(() => {});
+    verifyProviders().catch(() => {});
   }, []);
 
   const handleSelectThread = (threadId: string | undefined) => {

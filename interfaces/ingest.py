@@ -1,5 +1,4 @@
 
-import json
 import os
 import queue
 import re
@@ -11,17 +10,19 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
+from typing import Literal
 from config.settings import (
     CHROMA_PERSIST_DIR,
     DEFAULT_INGEST_PORT,
     INGEST_HOST,
     PROJECT_ROOT,
-    PROVIDER_CONFIG_PATH,
+    build_embedding_model,
     build_provider_model,
     find_provider_config,
     find_subagent_config,
     read_provider_configs,
     read_subagent_configs,
+    write_provider_configs,
     write_subagent_configs,
 )
 
@@ -56,6 +57,8 @@ max_jobs = 200
 #ingest api config
 ingest_port = int(os.getenv("INGEST_API_PORT", str(DEFAULT_INGEST_PORT)))
 
+ProviderType = Literal["chat", "embedding"]
+
 #pydantic outputs for fastapi endpoints
 class ProviderConfig(BaseModel):
     provider: str
@@ -81,11 +84,6 @@ def remember(job_id: str, job: dict) -> None:
     JOBS[job_id] = job
     while len(JOBS) > max_jobs:
         JOBS.pop(next(iter(JOBS)))
-
-def write_provider_configs(configs: list[dict]) -> None:
-    PROVIDER_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PROVIDER_CONFIG_PATH.write_text(json.dumps(configs), encoding="utf-8")
-    os.chmod(PROVIDER_CONFIG_PATH, 0o600)
 
 def sanitize_error(text: str) -> str:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -157,14 +155,14 @@ async def list_subagents() -> dict:
         ]
     }
 
-@app.post("/provider", status_code=HTTPStatus.OK)
-async def set_provider(config: ProviderConfig) -> dict:
+@app.post("/providers/{model_type}", status_code=HTTPStatus.OK)
+async def set_provider(model_type: ProviderType, config: ProviderConfig) -> dict:
     provider = config.provider.strip()
     model = config.model.strip()
     api_key = config.api_key.strip()
     if not provider or not model:
         raise HTTPException(status_code=400, detail="provider and model are required")
-    configs = read_provider_configs()
+    configs = read_provider_configs(model_type)
     entry = find_provider_config(configs, provider)
     if entry is None:
         entry = {"provider": provider, "model": model, "api_key": api_key, "active": False}
@@ -173,47 +171,49 @@ async def set_provider(config: ProviderConfig) -> dict:
         entry["model"] = model
         if api_key:
             entry["api_key"] = api_key
-    write_provider_configs(configs)
-    return {"ok": True, "provider": provider, "model": model}
+    write_provider_configs(configs, model_type)
+    return {"ok": True, "provider": provider, "model": model, "type": model_type}
 
-@app.get("/providers")
-async def list_providers() -> dict:
+@app.get("/providers/{model_type}")
+async def list_providers(model_type: ProviderType) -> dict:
     return {
         "providers": [
             {
                 "provider": str(config.get("provider") or "").strip(),
                 "model": str(config.get("model") or "").strip(),
-                "active": config.get("active") is True,
+                "active": bool(config.get("active")),
             }
-            for config in read_provider_configs()
+            for config in read_provider_configs(model_type)
         ]
     }
 
-@app.post("/provider/use")
-async def use_provider(selection: ProviderSelection) -> dict:
+@app.post("/providers/{model_type}/use")
+async def use_provider(model_type: ProviderType, selection: ProviderSelection) -> dict:
     provider = selection.provider.strip()
-    configs = read_provider_configs()
+    configs = read_provider_configs(model_type)
     if find_provider_config(configs, provider) is None:
         raise HTTPException(status_code=404, detail="provider is not configured")
     for config in configs:
         config["active"] = str(config.get("provider") or "").strip() == provider
-    write_provider_configs(configs)
-    return {"ok": True, "provider": provider}
+    write_provider_configs(configs, model_type)
+    return {"ok": True, "provider": provider, "type": model_type}
 
-@app.delete("/provider/{provider}")
-async def delete_provider(provider: str) -> dict:
-    configs = read_provider_configs()
+@app.delete("/providers/{model_type}/{provider}")
+async def delete_provider(model_type: ProviderType, provider: str) -> dict:
+    configs = read_provider_configs(model_type)
     entry = find_provider_config(configs, provider)
     if entry is None:
         raise HTTPException(status_code=404, detail="provider is not configured")
-    write_provider_configs([config for config in configs if config is not entry])
+    write_provider_configs([config for config in configs if config is not entry], model_type)
     return {"ok": True}
 
-@app.post("/provider/verify")
-async def check_provider():
-    if build_provider_model() is None:
-        return {"verified":False}
-    return {"verified":True}
+@app.post("/providers/{model_type}/verify")
+async def check_provider(model_type: ProviderType) -> dict:
+    try:
+        model = build_provider_model() if model_type == "chat" else build_embedding_model()
+    except Exception:
+        return {"verified": False}
+    return {"verified": model is not None}
 
 async def stream_file(file: UploadFile, staging: str) -> int:
     size = 0

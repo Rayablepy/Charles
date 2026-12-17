@@ -6,26 +6,19 @@ import hashlib
 from functools import lru_cache
 from langchain_text_splitters import TokenTextSplitter
 from langchain_core.documents import Document
-from langchain_core.tools import tool
-from config.settings import CHROMA_PERSIST_DIR, EMBEDDING_MODEL_NAME, EMBEDDING_MODEL_CONTEXT, EMBEDDING_MODEL_CHUNK
+from config.settings import build_embedding_model, CHROMA_PERSIST_DIR, EMBEDDING_MODEL_CHUNK, EMBEDDING_MODEL_CONTEXT
 from langchain_chroma import Chroma
-from langchain_openai import OpenAIEmbeddings
 
 @lru_cache(maxsize=1)
 def get_embeddings():
-    return OpenAIEmbeddings(
-        model=EMBEDDING_MODEL_NAME,
-        openai_api_base="http://localhost:1234/v1",
-        openai_api_key="lm-studio",
-        check_embedding_ctx_length=False,
-    )
+    return build_embedding_model()
 
 
 def get_store():
     return Chroma(
         collection_name="Charles_embeddings",
         embedding_function=get_embeddings(),
-        persist_directory=CHROMA_PERSIST_DIR,
+        persist_directory=str(CHROMA_PERSIST_DIR),
     )
 
 
