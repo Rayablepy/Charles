@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from pathlib import Path
 from typing import Literal
+
+from tts import stream_audio
 from config.settings import (
     CHROMA_PERSIST_DIR,
     DEFAULT_INGEST_PORT,
@@ -74,6 +76,9 @@ class SubagentConfig(BaseModel):
     model:str
 
 class AgentMemory(BaseModel):
+    content: str
+
+class TtsText(BaseModel):
     content: str
 
 JOBS: dict[str, dict] = {}
@@ -646,6 +651,15 @@ async def delete_usermemory_file(path: str = Query(...)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     delete_data(source)
     return {"ok": True, "path": source}
+
+@app.post("/tts")
+def tts(text: TtsText):
+    content = text.content
+    try:
+        stream_audio(content)
+        return {"tts_success":True}
+    except:
+        return {"tts_success":False}
 
 
 if __name__ == "__main__":
