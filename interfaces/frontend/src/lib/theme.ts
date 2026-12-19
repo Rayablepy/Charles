@@ -1,4 +1,4 @@
-export const THEME_STORAGE_KEY = "localagent-theme";
+export const THEME_STORAGE_KEY = "charles-theme";
 
 export type Theme = "dark" | "light";
 

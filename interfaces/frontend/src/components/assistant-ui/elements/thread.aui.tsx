@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { isAttachmentTranscript } from "@/lib/langgraph-attachments";
 import { useProviderVerified } from "@/lib/providers";
+import { sendTtsContent } from "@/lib/tts";
 import {
   ActionBarMorePrimitive,
   ActionBarPrimitive,
@@ -58,10 +59,12 @@ import {
   SquareIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
+  Volume2Icon,
 } from "lucide-react";
 import {
   createContext,
   useContext,
+  useState,
   type ComponentType,
   type FC,
   type PropsWithChildren,
@@ -549,6 +552,35 @@ const AssistantMessage: FC = () => {
   );
 };
 
+const SpeakButton: FC = () => {
+  const text = useAuiState((s) =>
+    s.message.content
+      .filter((part): part is Extract<typeof part, { type: "text" }> =>
+        part.type === "text",
+      )
+      .map((part) => part.text)
+      .join("\n\n"),
+  );
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <TooltipIconButton
+      tooltip={failed ? "Could not read aloud" : "Read aloud"}
+      disabled={!text || pending}
+      onClick={() => {
+        setPending(true);
+        setFailed(false);
+        void sendTtsContent(text)
+          .catch(() => setFailed(true))
+          .finally(() => setPending(false));
+      }}
+    >
+      <Volume2Icon className={pending ? "animate-pulse" : undefined} />
+    </TooltipIconButton>
+  );
+};
+
 const AssistantActionBar: FC = () => {
   return (
     <ActionBarPrimitive.Root
@@ -561,6 +593,7 @@ const AssistantActionBar: FC = () => {
                     </AuiIf><AuiIf condition={(s) => !s.message.isCopied}>
                       <CopyIcon className="animate-in zoom-in-75 fade-in duration-150" />
                     </AuiIf></ActionBarPrimitive.Copy>
+      <SpeakButton />
       <AuiIf condition={(s) => s.thread.capabilities.feedback}>
         <ActionBarPrimitive.FeedbackPositive render={<TooltipIconButton tooltip="Helpful" className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground" />}><ThumbsUpIcon /></ActionBarPrimitive.FeedbackPositive>
         <ActionBarPrimitive.FeedbackNegative render={<TooltipIconButton tooltip="Not helpful" className="data-[submitted=true]:bg-accent data-[submitted=true]:text-accent-foreground" />}><ThumbsDownIcon /></ActionBarPrimitive.FeedbackNegative>

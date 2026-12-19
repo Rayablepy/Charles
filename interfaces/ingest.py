@@ -12,7 +12,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Literal
 
-from tts import stream_audio
+from interfaces.tts import stream_audio
 from config.settings import (
     CHROMA_PERSIST_DIR,
     DEFAULT_INGEST_PORT,
