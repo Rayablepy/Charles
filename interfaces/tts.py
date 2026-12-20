@@ -3,12 +3,16 @@ from functools import lru_cache
 import os
 import subprocess
 import sys
+import re
+import markdown
+
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 
 import sounddevice as sd
 from piper_tts import PiperVoice
 import numpy as np
+from bs4 import BeautifulSoup
 
 from config.settings import PROJECT_ROOT, PYTHON_BIN
 @lru_cache(maxsize=1)
@@ -25,11 +29,49 @@ def resolve_voice_model():
     voice = PiperVoice.load(str(VOICE_MODELS_PATH/"en_GB-northern_english_male-medium.onnx"))
     return voice
 
+def md_to_speech(md_text: str) -> str:
+    html = markdown.markdown(md_text, extensions=['fenced_code', 'tables'])
+    soup = BeautifulSoup(html, "html.parser")
+
+    # Replace multi-line code
+    for pre in soup.find_all('pre'):
+        pre.decompose()
+
+    # Remove tables
+    for table in soup.find_all('table'):
+        table.decompose()
+
+    # Remove images
+    for img in soup.find_all('img'):
+        img.decompose()
+
+    # Strip raw URLs if the link text is just the URL itself
+    for a in soup.find_all('a'):
+        text = a.get_text().strip()
+        if text.startswith(('http://', 'https://', 'www.')):
+            a.replace_with(" link ")
+
+    # Add natural pauses
+    for tag in soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'li', 'blockquote']):
+        text = tag.get_text().strip()
+        if text and text[-1] not in '.!?':
+            tag.append('.')
+        tag.append('\n')
+
+    #Extract text
+    plain_text = soup.get_text()
+
+    # Collapse multiple spaces and excessive newlines
+    plain_text = re.sub(r'[ \t]+', ' ', plain_text)
+    plain_text = re.sub(r'\n\s*\n+', '\n\n', plain_text)
+
+    return plain_text.strip()
+
 def stream_audio(text: str):
     voice=resolve_voice_model()
     stream = None
     try:
-        for chunk in voice.synthesize(text):
+        for chunk in voice.synthesize(md_to_speech((text))):
             if stream is None:
                 stream = sd.OutputStream(
                     samplerate=chunk.sample_rate,
@@ -44,4 +86,5 @@ def stream_audio(text: str):
         if stream is not None:
             stream.stop()
             stream.close()
+
 
