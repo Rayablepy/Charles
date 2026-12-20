@@ -45,7 +45,13 @@ POLL_INTERVAL = 0.5
 #Langfuse tracing, configure on/off by setting default to bool value
 def check_langfuse(langfuse_enabled=True):
     langfuse=get_client()
-    if langfuse.auth_check() and langfuse_enabled:
+    try:
+        auth= langfuse.auth_check()
+    except Exception as e:
+        failure= f"Langfuse tracing failed with error: {e}"
+        print(failure)
+        return None
+    if auth and langfuse_enabled:
         print("Langfuse auth passed, tracing enabled")
         handler=CallbackHandler()
         return handler
