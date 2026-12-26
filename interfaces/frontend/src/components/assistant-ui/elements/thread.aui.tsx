@@ -149,7 +149,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
   const providerReady = useProviderVerified() === true;
 
   return (
-    <ThreadPrimitive.Root className="aui-root aui-thread-root bg-background @container flex h-full flex-col">
+    <ThreadPrimitive.Root className="aui-root aui-thread-root bg-(--thread-bg) @container flex h-full flex-col">
       <ThreadPrimitive.Viewport
         turnAnchor="top"
         data-slot="aui_thread-viewport"
@@ -179,7 +179,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
+              "aui-thread-viewport-footer bg-(--thread-bg) flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
               !isEmpty &&
                 "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
             )}
@@ -350,10 +350,25 @@ const ThreadSuggestionItem: FC = () => {
   );
 };
 
-const Composer: FC<{ autoFocus: boolean; locked: boolean }> = ({
-  autoFocus,
-  locked,
-}) => {
+export const ThreadComposer: FC<{
+  autoFocus?: boolean;
+  compact?: boolean;
+}> = ({ autoFocus = true, compact = false }) => {
+  const providerReady = useProviderVerified() === true;
+  return (
+    <Composer
+      autoFocus={autoFocus}
+      locked={!providerReady}
+      compact={compact}
+    />
+  );
+};
+
+const Composer: FC<{
+  autoFocus: boolean;
+  locked: boolean;
+  compact?: boolean;
+}> = ({ autoFocus, locked, compact = false }) => {
   const busy = useAgentBusy();
   return (
     <ComposerPrimitive.Root
@@ -362,24 +377,36 @@ const Composer: FC<{ autoFocus: boolean; locked: boolean }> = ({
         locked && "aui-composer-locked",
       )}
     >
-      <ComposerPrimitive.AttachmentDropzone render={<div data-slot="aui_composer-shell" className="border-foreground/10 focus-within:border-foreground/25 data-[dragging=true]:border-ring flex w-full cursor-text flex-col gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))]" />}><ComposerAttachments /><ComposerPrimitive.Input
+      <ComposerPrimitive.AttachmentDropzone render={<div data-slot="aui_composer-shell" className={cn(
+        "border-foreground/10 focus-within:border-foreground/25 data-[dragging=true]:border-ring flex w-full cursor-text gap-2 rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) transition-[border-color] data-[dragging=true]:border-dashed data-[dragging=true]:bg-[color-mix(in_oklab,var(--color-accent)_50%,var(--color-background))]",
+        compact ? "flex-row flex-wrap items-center" : "flex-col",
+      )} />}><ComposerAttachments compact={compact} /><ComposerPrimitive.Input
                       placeholder={locked ? "Configure a provider to start chatting..." : "Send a message..."}
-                      className="aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none"
+                      className={cn(
+                        "aui-composer-input caret-primary placeholder:text-muted-foreground/60 max-h-48 min-h-10 resize-none bg-transparent px-2.5 py-1 text-base leading-6 outline-none",
+                        compact ? "min-w-0 flex-1" : "w-full",
+                      )}
                       rows={1}
                       autoFocus={autoFocus}
                       enterKeyHint="send"
                       aria-label="Message input"
                       disabled={locked}
                       submitMode={busy === undefined && !locked ? "enter" : "none"}
-                    /><ComposerAction locked={locked} /></ComposerPrimitive.AttachmentDropzone>
+                    /><ComposerAction locked={locked} compact={compact} /></ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC<{ locked: boolean }> = ({ locked }) => {
+const ComposerAction: FC<{ locked: boolean; compact?: boolean }> = ({
+  locked,
+  compact = false,
+}) => {
   const busy = useAgentBusy();
   return (
-    <div className="aui-composer-action-wrapper relative flex items-center justify-between">
+    <div className={cn(
+      "aui-composer-action-wrapper relative flex items-center",
+      compact ? "shrink-0 gap-1.5" : "justify-between",
+    )}>
       <ComposerAddAttachment />
       <div className="flex items-center gap-1.5">
         <AuiIf condition={(s) => s.thread.capabilities.dictation}>

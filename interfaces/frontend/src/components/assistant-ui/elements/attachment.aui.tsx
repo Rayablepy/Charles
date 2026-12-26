@@ -241,9 +241,16 @@ export const UserMessageAttachments: FC = () => {
   );
 };
 
-export const ComposerAttachments: FC = () => {
+export const ComposerAttachments: FC<{ compact?: boolean }> = ({
+  compact = false,
+}) => {
   return (
-    <div className="aui-composer-attachments flex w-full flex-row items-center gap-2 overflow-x-auto empty:hidden">
+    <div
+      className={cn(
+        "aui-composer-attachments flex flex-row items-center gap-2 overflow-x-auto empty:hidden",
+        compact ? "basis-full" : "w-full",
+      )}
+    >
       <ComposerPrimitive.Attachments>
         {() => <AttachmentUI />}
       </ComposerPrimitive.Attachments>
