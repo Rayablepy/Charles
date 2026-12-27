@@ -11,6 +11,7 @@ const RETRY_MS = 1000;
 const IS_MAC = process.platform === "darwin";
 const HUD_WIDTH = 600;
 const HUD_HEIGHT = 96;
+const HUD_MAX_HEIGHT = 360;
 const HUD_MARGIN = 24;
 const HUD_TOP_RATIO = 0.07;
 const HUD_MIN_WIDTH = 360;
@@ -120,6 +121,21 @@ function setHudMode(enabled) {
 
 ipcMain.handle("hud:get", () => hudMode);
 ipcMain.handle("hud:set", (_event, enabled) => setHudMode(enabled === true));
+ipcMain.handle("hud:height", (_event, height) => {
+  if (!mainWindow || mainWindow.isDestroyed() || !hudMode) return false;
+  if (typeof height !== "number" || !Number.isFinite(height)) return false;
+  const bounds = mainWindow.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const available = area.y + area.height - HUD_MARGIN - bounds.y;
+  const nextHeight = Math.max(
+    HUD_MIN_HEIGHT,
+    Math.min(Math.ceil(height), HUD_MAX_HEIGHT, available),
+  );
+  if (nextHeight !== bounds.height) {
+    mainWindow.setBounds({ ...bounds, height: nextHeight });
+  }
+  return true;
+});
 
 function createWindow() {
   mainWindow = new BrowserWindow({
