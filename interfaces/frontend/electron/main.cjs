@@ -82,7 +82,6 @@ function setHudMode(enabled) {
     mainWindow.setResizable(false);
     mainWindow.setHasShadow(false);
     mainWindow.setAlwaysOnTop(true, "floating");
-    mainWindow.setContentProtection(true);
     mainWindow.setSkipTaskbar(true);
     if (IS_MAC) {
       mainWindow.setVibrancy("under-window");
@@ -96,7 +95,6 @@ function setHudMode(enabled) {
     }
   } else {
     hudMode = false;
-    mainWindow.setContentProtection(false);
     mainWindow.setHasShadow(true);
     mainWindow.setAlwaysOnTop(false);
     mainWindow.setSkipTaskbar(false);
@@ -163,6 +161,7 @@ function createWindow() {
     },
   });
 
+  mainWindow.setContentProtection(true);
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     clearRetry();
