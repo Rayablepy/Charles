@@ -23,6 +23,11 @@ import {
 import { cn } from "@/lib/utils";
 import { applyTheme, readTheme, type Theme } from "@/lib/theme";
 import {
+  applyInvisibility,
+  readInvisibility,
+  type InvisibilitySettings,
+} from "@/lib/invisibility";
+import {
   EMBEDDING_PROVIDERS,
   FEATURED_PROVIDERS,
   listProviders,
@@ -59,6 +64,9 @@ export function SettingsDialog() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const [invisibility, setInvisibility] = useState<InvisibilitySettings>(
+    () => readInvisibility(),
+  );
   const [providers, setProviders] = useState<ConfiguredProvider[]>([]);
   const [embeddingProviders, setEmbeddingProviders] = useState<
     ConfiguredProvider[]
@@ -100,6 +108,41 @@ export function SettingsDialog() {
       .catch((error) => setMemoryError(errorMessage(error)))
       .finally(() => setMemoryLoading(false));
   }, [open]);
+
+  const isMac = window.charles?.platform === "darwin";
+  const invisibilitySupported = window.charles?.platform !== "linux";
+  const invisibilityOptions: {
+    key: keyof InvisibilitySettings;
+    label: string;
+    note: string;
+  }[] = [
+    {
+      key: "desktop",
+      label: "Desktop UI",
+      note: "Hide the full window from screen capture.",
+    },
+    {
+      key: "collapsed",
+      label: "Collapsed UI",
+      note: "Hide the compact HUD from screen capture.",
+    },
+    {
+      key: "taskbar",
+      label: isMac ? "Dock icon" : "Taskbar icon",
+      note: isMac
+        ? "Hide Charles from the Dock while it runs."
+        : "Hide Charles from the taskbar while it runs.",
+    },
+  ];
+
+  const updateInvisibility = (
+    key: keyof InvisibilitySettings,
+    hidden: boolean,
+  ) => {
+    const next = { ...invisibility, [key]: hidden };
+    setInvisibility(next);
+    applyInvisibility(next);
+  };
 
   const activeProviderCatalog =
     activeProviderType === "chat" ? FEATURED_PROVIDERS : EMBEDDING_PROVIDERS;
@@ -387,14 +430,51 @@ export function SettingsDialog() {
                   </button>
                 </div>
               </div>
+              <div className="app-settings-card app-invisibility-card">
+                <div className="app-settings-card-text">
+                  <p className="app-settings-card-title">Invisibility</p>
+                  <p className="app-settings-card-note">
+                    Choose what stays hidden from screen capture and the OS.
+                  </p>
+                </div>
+                <div className="app-invisibility-list">
+                  {invisibilityOptions.map(({ key, label, note }) => (
+                    <div className="app-invisibility-row" key={key}>
+                      <div className="app-settings-card-text">
+                        <p className="app-settings-card-title">{label}</p>
+                        <p className="app-settings-card-note">{note}</p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={invisibility[key]}
+                        aria-label={`Hide ${label}`}
+                        className={cn(
+                          "app-switch",
+                          invisibility[key] && "app-switch-on",
+                        )}
+                        disabled={!invisibilitySupported}
+                        onClick={() =>
+                          updateInvisibility(key, !invisibility[key])
+                        }
+                      >
+                        <span className="app-switch-thumb" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {!invisibilitySupported && (
+                  <p className="app-settings-card-note">
+                    Screen capture protection and taskbar hiding are not
+                    available on Linux.
+                  </p>
+                )}
+              </div>
             </div>
           ) : tab === "memory" ? (
             <div className="app-settings-panel">
               <header className="app-settings-header">
                 <h2 className="app-settings-title">Agent memory</h2>
-                <p className="app-settings-note">
-                  Add standing instructions that Charles follows in every conversation.
-                </p>
               </header>
               <section className="app-settings-card app-memory-section">
                 <div className="app-settings-card-text">
@@ -465,13 +545,13 @@ export function SettingsDialog() {
                         aria-checked={enabled}
                         aria-label={`Toggle ${name}`}
                         className={cn(
-                          "app-subagent-switch",
-                          enabled && "app-subagent-switch-on",
+                          "app-switch",
+                          enabled && "app-switch-on",
                         )}
                         disabled={subagentSaving !== null}
                         onClick={() => void toggleSubagent(id, !enabled)}
                       >
-                        <span className="app-subagent-switch-thumb" />
+                        <span className="app-switch-thumb" />
                       </button>
                     </div>
                   );

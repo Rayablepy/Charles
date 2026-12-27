@@ -673,6 +673,18 @@
     @apply text-xs text-muted-foreground;
   }
 
+  .app-invisibility-card {
+    @apply flex-col items-stretch gap-3;
+  }
+
+  .app-invisibility-list {
+    @apply flex flex-col;
+  }
+
+  .app-invisibility-row {
+    @apply flex items-center justify-between gap-4 border-t py-3 first:border-t-0 first:pt-0 last:pb-0;
+  }
+
   .app-memory-section {
     @apply flex-col items-stretch gap-3;
   }
@@ -697,19 +709,19 @@
     @apply font-mono text-sm font-medium;
   }
 
-  .app-subagent-switch {
+  .app-switch {
     @apply relative h-5 w-9 shrink-0 rounded-full border bg-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  .app-subagent-switch-on {
+  .app-switch-on {
     @apply border-emerald-500 bg-emerald-500;
   }
 
-  .app-subagent-switch-thumb {
+  .app-switch-thumb {
     @apply absolute left-0.5 top-1/2 size-4 -translate-y-1/2 rounded-full bg-background shadow-sm transition-transform;
   }
 
-  .app-subagent-switch-on .app-subagent-switch-thumb {
+  .app-switch-on .app-switch-thumb {
     @apply translate-x-4;
   }
 

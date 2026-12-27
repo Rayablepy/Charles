@@ -9,6 +9,7 @@ const PRELOAD_PATH = path.join(__dirname, "preload.cjs");
 const ICON_PATH = path.join(__dirname, "..", "assets", "Charles_logo.png");
 const RETRY_MS = 1000;
 const IS_MAC = process.platform === "darwin";
+const IS_WIN = process.platform === "win32";
 const HUD_WIDTH = 600;
 const HUD_HEIGHT = 96;
 const HUD_MAX_HEIGHT = 360;
@@ -23,6 +24,38 @@ let mainWindow = null;
 let retryTimer = null;
 let hudMode = false;
 let windowState = null;
+let invisibility = {
+  desktop: true,
+  collapsed: true,
+  taskbar: true,
+};
+
+function applyContentProtection() {
+  if (!mainWindow || mainWindow.isDestroyed() || !(IS_MAC || IS_WIN)) return;
+  mainWindow.setContentProtection(
+    hudMode ? invisibility.collapsed : invisibility.desktop,
+  );
+}
+
+function applyInvisibility() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (IS_MAC) {
+    const dock = app.dock;
+    if (dock) {
+      if (invisibility.taskbar) {
+        if (dock.isVisible()) dock.hide();
+      } else if (!dock.isVisible()) {
+        void dock
+          .show()
+          .then(applyContentProtection)
+          .catch(() => {});
+      }
+    }
+  } else if (IS_WIN) {
+    mainWindow.setSkipTaskbar(invisibility.taskbar);
+  }
+  applyContentProtection();
+}
 
 function clearRetry() {
   if (retryTimer !== null) {
@@ -82,7 +115,6 @@ function setHudMode(enabled) {
     mainWindow.setResizable(false);
     mainWindow.setHasShadow(false);
     mainWindow.setAlwaysOnTop(true, "floating");
-    mainWindow.setSkipTaskbar(true);
     if (IS_MAC) {
       mainWindow.setVibrancy("under-window");
       mainWindow.setWindowButtonVisibility(false);
@@ -97,7 +129,6 @@ function setHudMode(enabled) {
     hudMode = false;
     mainWindow.setHasShadow(true);
     mainWindow.setAlwaysOnTop(false);
-    mainWindow.setSkipTaskbar(false);
     if (IS_MAC) {
       mainWindow.setVibrancy(null);
       mainWindow.setWindowButtonVisibility(true);
@@ -114,6 +145,7 @@ function setHudMode(enabled) {
     }
   }
 
+  applyContentProtection();
   return hudMode;
 }
 
@@ -132,6 +164,23 @@ ipcMain.handle("hud:height", (_event, height) => {
   if (nextHeight !== bounds.height) {
     mainWindow.setBounds({ ...bounds, height: nextHeight });
   }
+  return true;
+});
+ipcMain.handle("invisibility:set", (_event, settings) => {
+  if (!settings || typeof settings !== "object") return false;
+  if (
+    typeof settings.desktop !== "boolean" ||
+    typeof settings.collapsed !== "boolean" ||
+    typeof settings.taskbar !== "boolean"
+  ) {
+    return false;
+  }
+  invisibility = {
+    desktop: settings.desktop,
+    collapsed: settings.collapsed,
+    taskbar: settings.taskbar,
+  };
+  applyInvisibility();
   return true;
 });
 
@@ -161,7 +210,7 @@ function createWindow() {
     },
   });
 
-  mainWindow.setContentProtection(true);
+  applyInvisibility();
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     clearRetry();
