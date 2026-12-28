@@ -5,6 +5,7 @@ import {
   DatabaseIcon,
   FolderIcon,
   PencilIcon,
+  PictureInPicture2Icon,
   PlusIcon,
   SparklesIcon,
   Trash2Icon,
@@ -32,11 +33,13 @@ export function ChatSidebar({
   onSelect,
   view,
   onSelectView,
+  onCollapseHud,
 }: {
   activeThreadId?: string | undefined;
   onSelect: (threadId: string | undefined) => void;
   view: AppView;
   onSelectView: (view: AppView) => void;
+  onCollapseHud: () => void;
 }) {
   const messagesCount = useAuiState((s) => s.thread.messages.length);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -99,7 +102,18 @@ export function ChatSidebar({
     <aside className="app-sidebar">
       <div className="app-sidebar-header">
         <h1 className="app-sidebar-title">Charles</h1>
-        <SettingsDialog />
+        <div className="app-sidebar-actions">
+          <button
+            type="button"
+            className="app-hud-trigger"
+            onClick={onCollapseHud}
+            aria-label="Collapse to HUD"
+            title="Collapse to HUD"
+          >
+            <PictureInPicture2Icon className="size-4" />
+          </button>
+          <SettingsDialog />
+        </div>
       </div>
       <nav className="app-chat-list" aria-label="Chats">
         <button

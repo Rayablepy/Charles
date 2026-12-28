@@ -1,13 +1,14 @@
 {
   "name": "frontend",
   "productName": "Charles",
+  "desktopName": "charles.desktop",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
-    "electron": "electron .",
+    "electron": "node electron/launch.cjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
