@@ -157,8 +157,15 @@ def web(backend_port, ingest_port, vite_port, backend_wait, no_open, browser):
             click.echo(f"starting electron wrapper -> {url} ...")
             env = os.environ.copy()
             env["VITE_DEV_SERVER_URL"] = url
+            launcher = FRONTEND_DIR / "electron" / "launch.cjs"
+            node = shutil.which("node") or shutil.which("node.exe")
+            electron_cmd = (
+                [node, str(launcher), "."]
+                if node and launcher.exists()
+                else [str(wrapper), "."]
+            )
             electron_proc = subprocess.Popen(
-                [str(wrapper), "."], cwd=str(FRONTEND_DIR), env=env
+                electron_cmd, cwd=str(FRONTEND_DIR), env=env
             )
             procs.append(electron_proc)
         else:

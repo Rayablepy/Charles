@@ -10,6 +10,10 @@ const ICON_PATH = path.join(__dirname, "..", "assets", "Charles_logo.png");
 const RETRY_MS = 1000;
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
+const IS_LINUX = process.platform === "linux";
+const APP_NAME = "Charles";
+const APP_ID = "com.charles.app";
+const DESKTOP_NAME = "charles.desktop";
 const HUD_WIDTH = 600;
 const HUD_HEIGHT = 96;
 const HUD_MAX_HEIGHT = 360;
@@ -30,6 +34,10 @@ let invisibility = {
   taskbar: true,
 };
 
+function setDockIcon() {
+  if (IS_MAC) app.dock?.setIcon(ICON_PATH);
+}
+
 function applyContentProtection() {
   if (!mainWindow || mainWindow.isDestroyed() || !(IS_MAC || IS_WIN)) return;
   mainWindow.setContentProtection(
@@ -47,7 +55,10 @@ function applyInvisibility() {
       } else if (!dock.isVisible()) {
         void dock
           .show()
-          .then(applyContentProtection)
+          .then(() => {
+            setDockIcon();
+            applyContentProtection();
+          })
           .catch(() => {});
       }
     }
@@ -190,7 +201,7 @@ function createWindow() {
     height: 900,
     minWidth: NORMAL_MIN_WIDTH,
     minHeight: NORMAL_MIN_HEIGHT,
-    title: "Charles",
+    title: APP_NAME,
     icon: ICON_PATH,
     show: false,
     ...(IS_MAC
@@ -236,10 +247,12 @@ function createWindow() {
   load();
 }
 
-app.setName("Charles");
+app.setName(APP_NAME);
+if (IS_WIN) app.setAppUserModelId(APP_ID);
+if (IS_LINUX) app.setDesktopName(DESKTOP_NAME);
 
 app.whenReady().then(() => {
-  if (process.platform === "darwin") app.dock.setIcon(ICON_PATH);
+  setDockIcon();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
