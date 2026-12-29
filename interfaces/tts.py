@@ -7,6 +7,7 @@ import re
 import markdown
 
 from pathlib import Path
+import emoji
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 
 import sounddevice as sd
@@ -57,10 +58,18 @@ def md_to_speech(md_text: str) -> str:
         if text and text[-1] not in '.!?':
             tag.append('.')
         tag.append('\n')
-
+        
+    #remove emojis
+    def strip_emojis(md_text: str) -> str:
+        # Remove Unicode emojis
+        text = emoji.replace_emoji(md_text, replace='')
+        # Remove md shortcodes
+        text = re.sub(r':[a-zA-Z0-9_+-]+:', '', text)
+        return text
+        
     #Extract text
     plain_text = soup.get_text()
-
+    plain_text=strip_emojis(plain_text)
     # Collapse multiple spaces and excessive newlines
     plain_text = re.sub(r'[ \t]+', ' ', plain_text)
     plain_text = re.sub(r'\n\s*\n+', '\n\n', plain_text)
